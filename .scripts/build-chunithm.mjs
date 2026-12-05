@@ -6,7 +6,10 @@ if (!rawPath) {
   process.exit(1);
 }
 
-const raw = JSON.parse(fs.readFileSync(rawPath, "utf8"));
+const rawText = fs.readFileSync(rawPath, "utf8");
+const raw = rawText.trimStart().startsWith("const chunithmdata = ")
+  ? new Function(`${rawText}; return chunithmdata;`)()
+  : JSON.parse(rawText);
 const songs = raw.songs
   .map((song) => ({
     title: song.title,
@@ -17,7 +20,7 @@ const songs = raw.songs
     releaseDate: song.releaseDate,
     bpm: song.bpm,
     sheets: song.sheets
-      .filter((sheet) => sheet.regions?.intl)
+      .filter((sheet) => sheet.regions?.intl || !sheet.regions)
       .map((sheet) => ({
         type: sheet.type,
         difficulty: sheet.difficulty,
@@ -83,6 +86,20 @@ body = body
     `<option value="master">MASTER</option><option value="ultima">ULTIMA</option><option value="we">WORLD'S END</option>`
   );
 
+const templateLogicStart = source.indexOf("function normalizeText(v)");
+const templateLogicEnd = source.indexOf("</script>", templateLogicStart);
+const templateLogic = source.slice(templateLogicStart, templateLogicEnd);
+
+logic = logic
+  .replace(/let ocrWorker=null;async function getOcrWorker\(\).*?\n(?=function\* uploadTitleCrops)/s,
+    `${templateLogic.slice(templateLogic.indexOf("let ocrProvider="), templateLogic.indexOf("function* uploadTitleCrops"))}\n`)
+  .replace(/async function runRecognition\(images\) \{.*?\n\}/s,
+    templateLogic.slice(templateLogic.indexOf("async function runRecognition("), templateLogic.indexOf("function renderCandidates")))
+  .replace(/function renderCandidates\(matches\).*?async function scanTitle\(/s,
+    `${templateLogic.slice(templateLogic.indexOf("function renderCandidates("), templateLogic.indexOf("async function scanTitle("))}async function scanTitle(`)
+  .replace(/requestAnimationFrame\(scanFrame\);function stop\(\).*?(?=<\/script>)/s,
+    templateLogic.slice(templateLogic.indexOf("requestAnimationFrame(scanFrame);function stop()")));
+
 logic = logic
   .replaceAll("maidata", "chunithmdata")
   .replaceAll("https://dp4p6x0xfi5o9.cloudfront.net/maimai/img/cover/", "https://dp4p6x0xfi5o9.cloudfront.net/chunithm/img/cover/")
@@ -123,8 +140,12 @@ logic = logic
     `value.textContent=diffNames[chart.difficulty]+" "+displayLevel(chart)`
   );
 
-const html = `${head}\n</head>\n${body}\n<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script><script>const chunithmdata = ${datasetJson};\n${logic}</script></body></html>\n`;
-fs.writeFileSync("chunithm.html", html, "utf8");
+const html = `${head}\n</head>\n${body}\n<script>const chunithmdata = ${datasetJson};\n${logic}</script></body></html>\n`;
+const generatedHtml = html.replace(
+  `function exactLevel(c){return c.internalLevelValue!=null?Number(c.internalLevelValue):Number(c.levelValue)};`,
+  `function exactLevel(c){if(c.type==="we")return Number(c.levelValue);return c.internalLevelValue!=null?Number(c.internalLevelValue):Number(c.levelValue)};function displayLevel(c){return c.type==="we"?c.level:exactLevel(c).toFixed(1)}`
+);
+fs.writeFileSync("chunithm.html", generatedHtml, "utf8");
 
 console.log(`songs=${songs.length}`);
 console.log(`charts=${songs.reduce((total, song) => total + song.sheets.length, 0)}`);

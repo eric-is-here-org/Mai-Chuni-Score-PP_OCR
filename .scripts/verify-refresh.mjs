@@ -48,5 +48,25 @@ for (const dataset of datasets) {
   const inline = html.slice(html.lastIndexOf("<script>", start) + "<script>".length, html.indexOf("</script>", end + 1));
   new Function(inline);
   if (!/function render\(|render\(\)/.test(inline)) throw new Error(`${dataset.html}: application logic missing`);
+  if (!html.includes('id="ocrEngine"') || !html.includes('value="ppocr-v6-small"') || !html.includes('value="ppocr-v5-mobile"')) {
+    throw new Error(`${dataset.html}: multilingual OCR engine selector missing`);
+  }
+  if (!html.includes('import("./ocr-provider.js")')) throw new Error(`${dataset.html}: shared OCR provider import missing`);
   console.log(`${dataset.file} and ${dataset.html}: ${data.songs.length} songs, ${charts.length} charts`);
 }
+
+for (const file of ["ocr-provider.js", "ocr-worker.js"]) {
+  fs.accessSync(`js/${file}`);
+}
+const worker = fs.readFileSync("js/ocr-worker.js", "utf8");
+for (const engine of ["ppocr-v5-mobile", "ppocr-v6-small"]) {
+  if (!worker.includes(engine)) throw new Error(`ocr-worker.js: ${engine} config missing`);
+}
+if (!worker.includes("parseCharacterDictionary") || !worker.includes("character_dict")) {
+  throw new Error("ocr-worker.js: model dictionary parsing missing");
+}
+if (!worker.includes("crossOriginIsolated") || !worker.includes("numThreads")) {
+  throw new Error("ocr-worker.js: GitHub Pages WASM thread fallback missing");
+}
+if (!worker.includes("huggingface.co/PaddlePaddle")) throw new Error("ocr-worker.js: official model URLs missing");
+console.log("Shared OCR provider and worker assets ok");

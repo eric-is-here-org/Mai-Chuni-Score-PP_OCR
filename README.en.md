@@ -14,7 +14,7 @@ Mai Score is a fully static website for searching **maimai International** songs
 - Show chart version and note counts
 - Search-result cards use official cover art as full-card backgrounds
 - Live-camera OCR with continuous scanning and an inline matched-song card
-- Optional image upload for offline OCR recognition
+- Optional screenshot upload to compare OCR engines on the same image
 - Fully static deployment; no backend, database, or account required
 
 ## Current Dataset
@@ -43,6 +43,8 @@ Genres are kept in their official English/Japanese form:
 | File | Purpose |
 |---|---|
 | `index.html` | Complete single-file application: HTML, CSS, JavaScript, and embedded dataset |
+| `ocr-provider.js` | OCR provider lifecycle and normalized engine-independent line results |
+| `ocr-worker.js` | PP-OCR ONNX inference worker and lazy model/config cache |
 | `maidata.js` | Standalone JavaScript dataset used as the source for the embedded data |
 | `.scripts/refresh-data.mjs` | Downloads and regenerates the ArcadeSongs maimai and CHUNITHM datasets |
 | `.scripts/verify-refresh.mjs` | Validates both generated datasets and their embedded HTML copies |
@@ -56,15 +58,14 @@ The deployed site only requires `index.html`. `maidata.js` remains in the reposi
 
 The application is intentionally dependency-light at runtime:
 
-- No frontend framework
-- No build step
+- No frontend framework or build step
 - No backend
 - No database
 - No server-side processing
-- One external JavaScript runtime library: Tesseract.js
+- Browser-loaded ONNX Runtime Web for PP-OCR, with Tesseract.js as the legacy/baseline engine
 - Official cover images are loaded directly from ArcadeSongs' public CDN
 
-The complete application is embedded in `index.html`, which removes cache-coherence issues between HTML, CSS, JavaScript, and data updates.
+The game interface and data remain embedded in each page, while the OCR provider and worker are separate static files that must be published beside the HTML pages.
 
 ## Song Data Schema
 
@@ -222,21 +223,23 @@ It:
 4. Shows up to five candidate songs
 5. Lets the user select the intended match
 
-### OCR Engine
+### OCR engines and comparison
 
-OCR uses Tesseract.js:
+The OCR engine selector is available on both maimai and CHUNITHM pages. For A/B testing, upload a screenshot, then switch engines in the open preview dialog; each selection automatically re-runs on the retained image. The **Re-run OCR** button below the search field repeats the current image with the selected engine. Live camera scanning also supports engine switching while it is open.
 
-```html
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-```
+- `ppocr-v6-small` — PP-OCRv6 Small, multilingual default
+- `ppocr-v5-mobile` — PP-OCRv5 Mobile, multilingual
+- `tesseract` — Tesseract.js `jpn+eng`, legacy/baseline
 
-Recognition languages:
+PP-OCR runs in `ocr-worker.js` using `onnxruntime-web` and the models' pinned official ONNX weights. The worker downloads models and their matching `inference.yml` configurations only when a PP-OCR engine is selected. YAML metadata supplies the exact multilingual `PostProcess.character_dict`, detector preprocessing settings, and recognizer input shape. CTC decoding follows Paddle's decoder order: blank at class zero, then the dictionary and trailing space. Class count is checked before decoding. PP-OCRv5/v6 character dictionaries contain Chinese, Japanese, and English characters; no English-only recognizer preset is used.
 
-```text
-jpn+eng
-```
+Model artifacts are not committed to the repository. Downloaded model/config files are cached with the browser Cache API. PP-OCR needs an internet connection when a model is first downloaded; subsequent inference can use the cached weights. The screenshot comparison view retains the selected image and lets you switch engines and re-run OCR without uploading it again. Results show model-load time, per-image inference time, the active WASM backend, and an expandable list of recognized lines with confidence and bounding boxes. Tesseract.js remains available as the existing legacy/baseline option.
 
-The live scanner keeps one persistent Tesseract worker while scanning and terminates it when the scanner closes. The scan box covers the center 72% of the preview width and 20% of its height. The crop follows the box even when the camera and preview have different aspect ratios.
+GitHub Pages does not provide COOP/COEP headers, so the ONNX worker sets WASM to one thread when cross-origin isolation is unavailable and uses CDN-relative runtime assets; application workers and modules use paths relative to the current page, which works under a project subpath. The implementation currently selects WASM even when WebGPU is available to keep behavior consistent across Pages deployments and browsers.
+
+Pinned ONNX revisions used by the worker are PP-OCRv5 Mobile det `e6f4fa85f00e168c862bc462aebca69eef9b3d3d`, rec `ed152b8b495f84de93cda5709d768548a9127622`; PP-OCRv6 Small det `28fe5895c24fd108c19eb3e8479f4ab385fbfc62`, rec `b8f84f0b80c529de40b4fbb3544b84fa7233a513`.
+
+The live scanner keeps the selected OCR provider while scanning and disposes it when the scanner closes or the engine changes. The scan box covers the center 72% of the preview width and 20% of its height. The crop follows the box even when the camera and preview have different aspect ratios.
 
 ### Text Normalization
 
@@ -282,6 +285,8 @@ Mai Score requires a modern browser supporting:
 - `ImageBitmap`
 - `MediaDevices.getUserMedia`
 - `AsyncFunction`
+- `Worker`, `OffscreenCanvas`, and `createImageBitmap` for PP-OCR
+- `Cache` API for persistent model caching (without it, models are fetched again)
 
 Camera OCR additionally requires:
 
@@ -291,17 +296,19 @@ Camera OCR additionally requires:
 
 ## Local Development
 
-Because the site is a static single HTML file, it can be opened directly, but a local server is recommended for full functionality:
+The site remains static and requires no build step. Serve it from localhost or HTTPS for the OCR module and Web Worker; opening it directly with `file://` can block workers:
 
 ```powershell
 python -m http.server 8000
 ```
 
-Then open:
+Then open either game page:
 
 ```text
 http://localhost:8000
 ```
+
+Run `node .scripts/verify-complete.mjs` to check embedded datasets, inline app syntax, OCR assets, and the game switch links.
 
 ## GitHub Pages Deployment
 
@@ -316,7 +323,7 @@ Current Pages configuration:
 - Repository: `eric-is-here/Mai-Score`
 - Branch: `main`
 - Source path: `/ (root)`
-- Commit file: `index.html`
+- Published files: `index.html`, `chunithm.html`, `ocr-provider.js`, and `ocr-worker.js` (plus the existing data and documentation files)
 
 Any push to `main` triggers a new GitHub Pages deployment.
 
@@ -347,13 +354,16 @@ node .scripts/verify-refresh.mjs
 
 - OCR accuracy depends on lighting, camera focus, font, and screen glare.
 - Song covers require internet access and availability of the ArcadeSongs CDN.
-- Live OCR may be slow on low-power devices because recognition is CPU-intensive.
+- First use of a PP-OCR model downloads several megabytes of ONNX weights; browser cache speeds up later use.
+- PP-OCR currently uses single-threaded WASM on GitHub Pages. Performance depends on the device and screenshot size.
 - The dataset refreshes automatically once per day through the scheduled GitHub Actions workflow.
 - Some official source data may include null chart versions or note counts.
 
 ## Data and Attribution
 
 - Song, chart, cover, and constant data: [ArcadeSongs maimai](https://arcade-songs.zetaraku.dev/maimai/)
-- OCR runtime: [Tesseract.js](https://tesseract.projectnaptha.com/)
+- OCR runtime: [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/) and optional [Tesseract.js](https://tesseract.projectnaptha.com/)
+- PP-OCRv5 Mobile detector and recognizer: [detector](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx) · [recognizer](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx)
+- PP-OCRv6 Small detector and recognizer: [detector](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx) · [recognizer](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx)
 - The dataset and cover images belong to their respective sources and rights holders.
 - This project is intended for personal reference and educational use.

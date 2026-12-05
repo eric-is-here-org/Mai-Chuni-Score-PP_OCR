@@ -43,6 +43,8 @@ Mai Score 是一個完全靜態網站，用於搜尋 **maimai 國際版**歌曲�
 | 檔案 | 用途 |
 |---|---|
 | `index.html` | 完整單檔應用程式：HTML、CSS、JavaScript 與內嵌資料集 |
+| `ocr-provider.js` | OCR provider 生命週期與統一辨識文字行格式 |
+| `ocr-worker.js` | PP-OCR ONNX 推論 worker 與延遲模型／設定快取 |
 | `maidata.js` | 獨立 JavaScript 資料集，作為內嵌資料來源 |
 | `.scripts/refresh-data.mjs` | 下載並重新產生 ArcadeSongs maimai 與 CHUNITHM 資料集 |
 | `.scripts/verify-refresh.mjs` | 驗證兩款遊戲的資料集與內嵌 HTML 版本 |
@@ -61,10 +63,10 @@ Mai Score 是一個完全靜態網站，用於搜尋 **maimai 國際版**歌曲�
 - 沒有後端
 - 沒有資料庫
 - 沒有伺服器端處理
-- 只有一個外部 JavaScript 執行階段函式庫：Tesseract.js
+- PP-OCR 使用瀏覽器載入的 ONNX Runtime Web；Tesseract.js 保留為舊版／基準引擎
 - 官方封面圖直接從 ArcadeSongs 公開 CDN 載入
 
-完整應用程式內嵌在 `index.html` 中，可避免 HTML、CSS、JavaScript 與資料更新之間的快取一致性問題。
+遊戲介面與資料仍內嵌於各自頁面；OCR provider 與 worker 是獨立靜態檔案，部署時必須與 HTML 頁面一同發布。
 
 ## 歌曲資料結構
 
@@ -222,21 +224,23 @@ navigator.mediaDevices.getUserMedia({
 4. 顯示最多五個候選歌曲
 5. 讓使用者選擇正確結果
 
-### OCR 引擎
+### OCR 引擎與比較
 
-OCR 使用 Tesseract.js：
+maimai 與 CHUNITHM 頁面都提供 OCR 引擎選單：
 
-```html
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-```
+- `ppocr-v6-small` — PP-OCRv6 Small，多語言預設引擎
+- `ppocr-v5-mobile` — PP-OCRv5 Mobile，多語言
+- `tesseract` — Tesseract.js `jpn+eng`，舊版／基準引擎
 
-辨識語言：
+PP-OCR 在 `ocr-worker.js` 中透過 `onnxruntime-web` 執行，並使用官方固定版本的 ONNX 權重。使用者選取 PP-OCR 引擎時才下載模型及相符的 `inference.yml` 設定。執行階段會從 YAML 讀取確切的多語言 `PostProcess.character_dict`、偵測前處理設定與辨識輸入尺寸。CTC 解碼遵循 Paddle 順序：索引 0 為 blank，之後是字典字元與結尾空格；解碼前會驗證類別數。PP-OCRv5/v6 字典含中、日、英文，不使用僅限英文的 recognizer 預設。
 
-```text
-jpn+eng
-```
+儲存庫不會提交模型檔。模型與設定下載後會快取於瀏覽器 Cache API；首次下載模型時需要網路，之後可使用已快取權重。圖片比較視窗會保留已選圖片，可切換引擎並重新辨識，不必重新上傳。結果顯示模型載入時間、每張圖片推論時間、WASM 後端，以及可展開檢視的辨識文字行、信心度與邊界框。Tesseract.js 保留為基準引擎。
 
-即時掃描會在掃描期間重複使用同一個 Tesseract worker，並在掃描器關閉時終止它。掃描框位於預覽中央，佔預覽寬度的 72% 和高度的 20%。即使鏡頭與預覽的長寬比不同，裁切範圍仍與虛線框一致。
+GitHub Pages 不提供 COOP/COEP 標頭；因此 cross-origin isolation 不可用時，ONNX worker 會將 WASM 執行緒數設為 1，並使用 CDN 執行階段資源。應用程式 worker 和模組使用相對於目前頁面的 URL，可在 GitHub Pages 專案子路徑下運作。為保持部署與瀏覽器間行為一致，目前即使裝置支援 WebGPU 仍預設使用 WASM。
+
+Worker 使用的固定 ONNX 修訂：PP-OCRv5 Mobile det `e6f4fa85f00e168c862bc462aebca69eef9b3d3d`、rec `ed152b8b495f84de93cda5709d768548a9127622`；PP-OCRv6 Small det `28fe5895c24fd108c19eb3e8479f4ab385fbfc62`、rec `b8f84f0b80c529de40b4fbb3544b84fa7233a513`。
+
+即時掃描期間會重複使用所選 OCR provider，關閉掃描器或切換引擎時會釋放資源。掃描框位於預覽中央，佔預覽寬度的 72% 和高度的 20%。即使鏡頭與預覽的長寬比不同，裁切範圍仍與虛線框一致。
 
 ### 文字正規化
 
@@ -282,6 +286,8 @@ Mai Score 需要支援以下功能的現代瀏覽器：
 - `ImageBitmap`
 - `MediaDevices.getUserMedia`
 - `AsyncFunction`
+- PP-OCR 需要 `Worker`、`OffscreenCanvas` 與 `createImageBitmap`
+- `Cache` API 可快取模型；若瀏覽器不支援，之後使用時會重新下載
 
 鏡頭 OCR 另外需要：
 
@@ -291,13 +297,13 @@ Mai Score 需要支援以下功能的現代瀏覽器：
 
 ## 本機開發
 
-因為網站是單一靜態 HTML 檔案，可直接開啟；但為了完整功能，建議使用本機伺服器：
+網站仍是無需建置的靜態網站。OCR 模組與 Web Worker 需要 localhost 或 HTTPS；直接用 `file://` 開啟可能會被瀏覽器封鎖：
 
 ```powershell
 python -m http.server 8000
 ```
 
-然後開啟：
+然後開啟任一遊戲頁面：
 
 ```text
 http://localhost:8000
@@ -316,7 +322,7 @@ https://eric-is-here.github.io/Mai-Score/
 - 儲存庫：`eric-is-here/Mai-Score`
 - 分支：`main`
 - 來源路徑：`/ (root)`
-- 提交檔案：`index.html`
+- 發布檔案：`index.html`、`chunithm.html`、`ocr-provider.js`、`ocr-worker.js`（以及現有資料與文件檔案）
 
 任何推送到 `main` 的更新都會觸發新的 GitHub Pages 部署。
 
@@ -347,13 +353,16 @@ node .scripts/verify-refresh.mjs
 
 - OCR 準確度受光線、對焦、字體與螢幕反光影響。
 - 封面圖需要網路連線，且依賴 ArcadeSongs CDN 的可用性。
-- 即時 OCR 在低效能裝置上可能較慢，因為辨識需要大量 CPU 運算。
+- 首次使用 PP-OCR 模型時會下載數 MB 的 ONNX 權重；瀏覽器快取可加快後續切換。
+- GitHub Pages 上的 PP-OCR 目前使用單執行緒 WASM；速度取決於裝置與圖片尺寸。
 - 資料集每天透過排程 GitHub Actions 工作流程自動更新。
 - 部分官方來源資料可能包含空的譜面版本或音符數。
 
 ## 資料與出處
 
 - 歌曲、譜面、封面與定數資料：[ArcadeSongs maimai](https://arcade-songs.zetaraku.dev/maimai/)
-- OCR 執行階段：[Tesseract.js](https://tesseract.projectnaptha.com/)
+- OCR 執行階段：[ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/) 與選用的 [Tesseract.js](https://tesseract.projectnaptha.com/)
+- PP-OCRv5 Mobile 偵測／辨識模型：[偵測](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx) · [辨識](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx)
+- PP-OCRv6 Small 偵測／辨識模型：[偵測](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx) · [辨識](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx)
 - 資料集與封面圖屬於各自來源與權利人。
 - 本專案僅供個人參考與教育用途。
