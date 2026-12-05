@@ -1,6 +1,7 @@
 const ENGINE_LABELS = {
   'ppocr-v6-small': 'PP-OCRv6 Small',
-  'ppocr-v5-mobile': 'PP-OCRv5 Mobile',
+  'ndlocr-lite': 'NDLOCR-Lite',
+  rapidocr: 'RapidOCR · Japanese PP-OCR',
 };
 
 export function createOcrProvider(engine) {

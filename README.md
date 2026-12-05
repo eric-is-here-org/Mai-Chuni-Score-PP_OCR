@@ -45,10 +45,11 @@
 
 ## OCR 引擎
 
-搜尋面板中的「OCR 引擎」選單，以及圖片預覽視窗中的比較選單，提供三個選項：
+搜尋面板中的「OCR 引擎」選單，以及圖片預覽視窗中的比較選單，提供四個選項：
 
 - `ppocr-v6-small`：PP-OCRv6 Small，多語言（日文、中文、英文），預設引擎
-- `ppocr-v5-mobile`：PP-OCRv5 Mobile，多語言（日文、中文、英文）
+- `ndlocr-lite`：NDLOCR-Lite，以 DEIM 版面偵測及 PARSeq 日文辨識模型處理文字
+- `rapidocr`：RapidOCR 推論流程，使用 PP-OCRv5 偵測器與 PP-OCRv3 日文辨識模型
 - `tesseract`：Tesseract.js，多語言 `jpn+chi_sim+chi_tra+eng`，舊版／基準引擎
 
 `js/ocr-provider.js` 將不同引擎統一為 `init(onProgress)`、`recognize(imageSource)` 與 `dispose()` 生命週期。辨識結果會轉成共用的文字行格式：
@@ -63,23 +64,25 @@
 
 頁面會將文字行正規化後交給既有的歌名比對器，支援完全相同、子字串、字首及受限 Levenshtein 距離比對。
 
-### PP-OCR 執行方式
+### 模型執行方式
 
-- `onnxruntime-web` 與 `ppu-paddle-ocr/web` 在瀏覽器 Web Worker 中執行
-- PP-OCR 權重只在使用者首次選取該引擎時下載，不提交至 Git 或 Git LFS
-- Worker 會下載 recognizer 的 `inference.yml`，從 `PostProcess.character_dict` 讀取多語言字典
-- CTC 解碼使用模型的實際類別順序：blank index 0、字典字元及結尾空格
+- PP-OCRv6、NDLOCR-Lite、RapidOCR 都在瀏覽器 Web Worker 使用 `onnxruntime-web` 推論；PP-OCR 與 RapidOCR 模型由 `ppu-paddle-ocr/web` 執行
+- 權重只在首次選擇相應引擎時下載，不提交至 Git 或 Git LFS
+- PP-OCRv6 與 RapidOCR 會從各自 `inference.yml` 讀取字符字典；NDLOCR-Lite 使用 `NDLmoji.yaml` 的 `charset_train` 與 PARSeq 解碼
 - 模型與 YAML 透過瀏覽器 Cache API 快取；切換回已下載的引擎時可重用
-- 初始化新引擎前會銷毀舊 provider、Worker 與 ONNX session，避免記憶體累積
+- 切換引擎前會銷毀舊 provider、Worker 與 ONNX session
 
-目前 Worker 使用固定 revision 的官方 Hugging Face ONNX 檔案：
+目前模型使用固定 Hugging Face revision：
 
 | 引擎 | Detector | Recognizer | 字典設定 |
 |---|---|---|---|
-| PP-OCRv5 Mobile | [ONNX](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx) | [ONNX](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/ed152b8b495f84de93cda5709d768548a9127622/inference.onnx) | [inference.yml](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/ed152b8b495f84de93cda5709d768548a9127622/inference.yml) |
 | PP-OCRv6 Small | [ONNX](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.onnx) | [ONNX](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx) | [inference.yml](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml) |
+| NDLOCR-Lite | [ONNX detector](https://huggingface.co/nakamura196/ndlocr-lite-onnx/resolve/b17a1f47e8059fc307f7b30c331324dd8399d98d/2026-04/deim-s-1024x1024.onnx) | [24×768 PARSeq ONNX](https://huggingface.co/nakamura196/ndlocr-lite-onnx/resolve/b17a1f47e8059fc307f7b30c331324dd8399d98d/2026-04/parseq-ndl-24x768-100-tiny-153epoch-tegaki3-r8data-202604.onnx) | [NDLmoji.yaml](https://huggingface.co/u-haru/NDLOCR-Lite-HF/resolve/eed6e0c2fa73f3131f9e152915658672a0c9c57c/config/NDLmoji.yaml) |
+| RapidOCR (Japanese) | [PP-OCRv5 ONNX](https://huggingface.co/opticsWolf/rapidocr-ppocrv5-onnx/resolve/d19f569c677b3b883276a901a2cefe1aaf0e36a6/ppocrv5_det_infer.onnx) | [Japanese PP-OCRv3 ONNX](https://huggingface.co/tobiichioriguchi/japan_PP-OCRv3_mobile_rec_onnx/resolve/1c772b3dd782e6ac4e61aba8bfe9683bee3334fc/inference.onnx) | [inference.yml](https://huggingface.co/tobiichioriguchi/japan_PP-OCRv3_mobile_rec_onnx/resolve/1c772b3dd782e6ac4e61aba8bfe9683bee3334fc/inference.yml) |
 
 圖片辨識完成後可展開「原始辨識行與信心度／座標」檢視結果；「重新辨識目前圖片」可在不重新上傳的情況下比較同一張截圖。
+
+NDLOCR-Lite 與 RapidOCR 在此設定使用日文辨識模型，不是日中英通用模型；PP-OCRv6 Small 與 Tesseract.js 保留作多語言選項。RapidOCR 的日文 recognizer 是 PP-OCRv3 Japanese，detector 使用 RapidOCR 的 PP-OCRv5 ONNX 轉換模型。
 
 ### GitHub Pages 相容性
 
@@ -137,7 +140,7 @@ js/ocr-worker.js
 ## 已知限制
 
 - OCR 準確度受字體、解析度、反光、對焦及裁切範圍影響
-- PP-OCR 首次使用需要下載模型，之後依瀏覽器 Cache API 狀態重用
+- 各 OCR 引擎首次使用需要下載其模型，之後依瀏覽器 Cache API 狀態重用
 - GitHub Pages 預設使用單執行緒 WASM，速度取決於裝置與圖片大小
 - 封面圖與模型需要網路連線，且依賴第三方 CDN 可用性
 - 相機模式需要 HTTPS 或 localhost、相機權限及可用鏡頭
@@ -146,7 +149,8 @@ js/ocr-worker.js
 
 - 歌曲、譜面、定數與封面資料：[ArcadeSongs](https://arcade-songs.zetaraku.dev/)
 - OCR 執行階段：[ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/)、[ppu-paddle-ocr](https://www.npmjs.com/package/ppu-paddle-ocr) 及 [Tesseract.js](https://tesseract.projectnaptha.com/)
-- PP-OCRv5 Mobile：[偵測模型](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx)、[辨識模型](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx)
 - PP-OCRv6 Small：[偵測模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx)、[辨識模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx)
+- NDLOCR-Lite：[ONNX 模型](https://huggingface.co/nakamura196/ndlocr-lite-onnx)、[NDLmoji 字典](https://huggingface.co/u-haru/NDLOCR-Lite-HF)
+- RapidOCR：[PP-OCRv5 偵測模型及字典](https://huggingface.co/opticsWolf/rapidocr-ppocrv5-onnx)、[日文辨識模型](https://huggingface.co/tobiichioriguchi/japan_PP-OCRv3_mobile_rec_onnx)
 
 資料、封面與模型依各自來源的授權及權利人所有。本專案僅供個人參考與教育用途。
