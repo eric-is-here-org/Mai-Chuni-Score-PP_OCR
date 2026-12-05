@@ -2,367 +2,151 @@
 
 [繁體中文](README.md) · [English](README.en.md)
 
-Mai Score 是一個完全靜態網站，用於搜尋 **maimai 國際版**歌曲與精確譜面定數，並支援連續鏡頭 OCR 辨識歌名。
+這是一個以瀏覽器執行的靜態網站，用來搜尋 **maimai 國際版**與 **CHUNITHM 國際版**歌曲、譜面與精確定數。網站也提供相機掃描及圖片上傳 OCR，方便從遊戲截圖尋找歌曲。
 
-**線上網站：** <https://eric-is-here.github.io/Mai-Score/>
+儲存庫：<https://github.com/eric-is-here-org/Mai-Chuni-Score-PP_OCR>
 
 ## 功能
 
-- 依歌名、藝術家、分類或版本搜尋歌曲
-- 依分類、版本、譜面類型、難度與精確定數篩選
-- 顯示所有 Standard／DX 譜面的精確內部定數
-- 顯示譜面版本與音符數
-- 搜尋結果卡片使用官方封面作為整卡背景
-- 連續鏡頭 OCR 掃描，並即時顯示符合歌曲的卡片
-- 支援圖片上傳辨識
-- 完全靜態部署；不需後端、資料庫或帳戶
+- 在 maimai 與 CHUNITHM 頁面搜尋歌名、藝術家、分類及版本
+- 依譜面類型、難度與精確定數篩選
+- 顯示譜面版本、音符數、封面及詳細資料
+- 使用裝置相機連續掃描歌名
+- 上傳截圖並保留圖片，在不同 OCR 引擎之間重新辨識
+- 顯示 OCR 模型載入時間、推論時間、執行後端、信心度與偵測框
+- 不需要後端、資料庫或前端建置工具
 
-## 目前資料集
+## 網站頁面
 
-- 來源：[ArcadeSongs maimai](https://arcade-songs.zetaraku.dev/maimai/)
-- 地區：國際版
-- 資料更新時間（香港時間）：`2026-10-09 09:57:42`
-- 歌曲數：`1,491`
-- 譜面數：`6,128`
-- 分類數：`7`
-- 版本數：`28`
-- 精確定數種類：`87`，範圍 `1.0` 至 `15.0`
+| 頁面 | 用途 |
+|---|---|
+| `index.html` | maimai 國際版歌曲與譜面搜尋 |
+| `chunithm.html` | CHUNITHM 國際版歌曲與譜面搜尋 |
 
-分類保留官方英文／日文名稱：
+兩個頁面都包含搜尋、篩選、相機 OCR、圖片上傳及引擎比較功能，並可互相切換。
 
-- `maimai`
-- `POPS＆アニメ`
-- `ゲーム＆バラエティ`
-- `niconico＆ボーカロイド`
-- `東方Project`
-- `オンゲキ＆CHUNITHM`
-- `宴会場`
+## 技術架構
 
-## 檔案
+本專案是 vanilla HTML、CSS 與 JavaScript，沒有 bundler，也沒有 build step。歌曲資料直接嵌入各頁面的 `<script>`，並另存為可重用的資料檔案。
 
 | 檔案 | 用途 |
 |---|---|
-| `index.html` | 完整單檔應用程式：HTML、CSS、JavaScript 與內嵌資料集 |
-| `ocr-provider.js` | OCR provider 生命週期與統一辨識文字行格式 |
-| `ocr-worker.js` | PP-OCR ONNX 推論 worker 與延遲模型／設定快取 |
-| `maidata.js` | 獨立 JavaScript 資料集，作為內嵌資料來源 |
-| `.scripts/refresh-data.mjs` | 下載並重新產生 ArcadeSongs maimai 與 CHUNITHM 資料集 |
-| `.scripts/verify-refresh.mjs` | 驗證兩款遊戲的資料集與內嵌 HTML 版本 |
-| `.github/workflows/refresh-data.yml` | 每日自動更新資料集的 GitHub Actions 工作流程 |
-| `README.md` | 繁體中文主要技術與使用說明文件 |
-| `README.en.md` | 英文技術與使用說明文件 |
+| `index.html` | maimai 完整單頁應用程式與內嵌資料 |
+| `chunithm.html` | CHUNITHM 完整單頁應用程式與內嵌資料 |
+| `maidata.js` | maimai 獨立資料集 |
+| `chunithmdata.js` | CHUNITHM 獨立資料集 |
+| `js/ocr-provider.js` | 統一 OCR provider 介面與引擎生命週期 |
+| `js/ocr-worker.js` | PP-OCR Web Worker、ONNX Runtime 初始化、模型下載與快取 |
+| `.scripts/refresh-data.mjs` | 從 ArcadeSongs 下載並產生兩個資料集 |
+| `.scripts/verify-complete.mjs` | 執行完整靜態檢查，包含頁面連結與 OCR 資產 |
+| `.github/workflows/refresh-data.yml` | 每日資料更新及可手動觸發的 GitHub Actions workflow |
 
-部署網站只需要 `index.html`。`maidata.js` 保留在儲存庫中，方便重複使用資料集。
+封面圖由 ArcadeSongs 公開 CDN 按需載入，並不打包在儲存庫中。
 
-## 架構
+## OCR 引擎
 
-應用程式在執行階段刻意保持低相依性：
+搜尋面板中的「OCR 引擎」選單，以及圖片預覽視窗中的比較選單，提供三個選項：
 
-- 不使用前端框架
-- 沒有建置步驟
-- 沒有後端
-- 沒有資料庫
-- 沒有伺服器端處理
-- PP-OCR 使用瀏覽器載入的 ONNX Runtime Web；Tesseract.js 保留為舊版／基準引擎
-- 官方封面圖直接從 ArcadeSongs 公開 CDN 載入
+- `ppocr-v6-small`：PP-OCRv6 Small，多語言（日文、中文、英文），預設引擎
+- `ppocr-v5-mobile`：PP-OCRv5 Mobile，多語言（日文、中文、英文）
+- `tesseract`：Tesseract.js，多語言 `jpn+chi_sim+chi_tra+eng`，舊版／基準引擎
 
-遊戲介面與資料仍內嵌於各自頁面；OCR provider 與 worker 是獨立靜態檔案，部署時必須與 HTML 頁面一同發布。
+`js/ocr-provider.js` 將不同引擎統一為 `init(onProgress)`、`recognize(imageSource)` 與 `dispose()` 生命週期。辨識結果會轉成共用的文字行格式：
 
-## 歌曲資料結構
-
-每首歌曲包含：
-
-```json
+```js
 {
-  "title": "string",
-  "artist": "string",
-  "category": "official genre",
-  "imageName": "cover file name",
-  "version": "release version",
-  "releaseDate": "YYYY-MM-DD",
-  "bpm": 120,
-  "sheets": []
+  text: "歌曲名稱",
+  confidence: 0.95,
+  bbox: { x: 10, y: 20, width: 300, height: 48 }
 }
 ```
 
-每張譜面包含：
+頁面會將文字行正規化後交給既有的歌名比對器，支援完全相同、子字串、字首及受限 Levenshtein 距離比對。
 
-```json
-{
-  "type": "std | dx | utage",
-  "difficulty": "basic | advanced | expert | master | remaster",
-  "level": "nominal level such as 14+",
-  "levelValue": "nominal numeric mapping",
-  "internalLevel": "exact constant string",
-  "internalLevelValue": 14.8,
-  "version": "chart version",
-  "noteCounts": {
-    "tap": 0,
-    "hold": 0,
-    "slide": 0,
-    "touch": 0,
-    "break": 0,
-    "total": 0
-  }
-}
-```
+### PP-OCR 執行方式
 
-## 精確譜面定數
+- `onnxruntime-web` 與 `ppu-paddle-ocr/web` 在瀏覽器 Web Worker 中執行
+- PP-OCR 權重只在使用者首次選取該引擎時下載，不提交至 Git 或 Git LFS
+- Worker 會下載 recognizer 的 `inference.yml`，從 `PostProcess.character_dict` 讀取多語言字典
+- CTC 解碼使用模型的實際類別順序：blank index 0、字典字元及結尾空格
+- 模型與 YAML 透過瀏覽器 Cache API 快取；切換回已下載的引擎時可重用
+- 初始化新引擎前會銷毀舊 provider、Worker 與 ONNX session，避免記憶體累積
 
-Mai Score 顯示**精確內部定數**，而不是名義等級對應值。
+目前 Worker 使用固定 revision 的官方 Hugging Face ONNX 檔案：
 
-優先順序為：
+| 引擎 | Detector | Recognizer | 字典設定 |
+|---|---|---|---|
+| PP-OCRv5 Mobile | [ONNX](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx) | [ONNX](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/ed152b8b495f84de93cda5709d768548a9127622/inference.onnx) | [inference.yml](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/ed152b8b495f84de93cda5709d768548a9127622/inference.yml) |
+| PP-OCRv6 Small | [ONNX](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.onnx) | [ONNX](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx) | [inference.yml](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml) |
 
-```js
-function exactLevel(chart) {
-  return chart.internalLevelValue != null
-    ? Number(chart.internalLevelValue)
-    : Number(chart.levelValue);
-}
-```
+圖片辨識完成後可展開「原始辨識行與信心度／座標」檢視結果；「重新辨識目前圖片」可在不重新上傳的情況下比較同一張截圖。
 
-這點很重要，因為名義 `+` 等級不一定是 `.6`，非 `+` 等級也不一定是 `.0`。
+### GitHub Pages 相容性
 
-範例：
+GitHub Pages 不提供自訂 COOP/COEP headers，因此未處於 `crossOriginIsolated` 時，Worker 將 `ort.env.wasm.numThreads` 設為 `1`。目前 PP-OCR 預設使用 WASM，並使用相對於目前頁面的 module/worker 路徑，可在專案子路徑運作。ONNX Runtime Web 的 WASM 執行階段由固定 CDN 路徑提供。
 
-| 名義等級 | 精確定數 |
-|---:|---:|
-| `6` | `7.5` |
-| `9+` | `9.8` |
-| `10+` | `10.7` |
-| `12` | `12.4` |
-| `14+` | `14.8` |
+## 資料集與更新
 
-等級篩選使用 `internalLevelValue` 建立，包含 `7.1`、`9.8`、`13.8`、`14.1` 等精確數值。
+資料來源：[ArcadeSongs maimai](https://arcade-songs.zetaraku.dev/maimai/) 與 [ArcadeSongs CHUNITHM](https://arcade-songs.zetaraku.dev/chunithm/)。頁面優先使用 `internalLevelValue`，缺少時才回退至 `levelValue`。
 
-## 版本排序
+`.github/workflows/refresh-data.yml` 每日香港時間 10:00（02:00 UTC）檢查兩款遊戲，只有來源有變更時才提交產生的 HTML 與資料檔案；workflow 也可透過 `workflow_dispatch` 手動執行。
 
-版本依每個版本中最早的歌曲 `releaseDate` 排序：
-
-```js
-const firstDate = version => maidata.songs
-  .filter(song => song.version === version)
-  .map(song => song.releaseDate || "9999-12-31")
-  .sort()[0];
-```
-
-只有在前述日期相同時，才使用字母順序作為次要排序條件。
-
-## 搜尋與篩選
-
-搜尋不區分大小寫，並以空白分隔的多個關鍵字為單位。每個關鍵字都必須符合以下合併後的搜尋文字：
-
-- 歌名
-- 藝術家
-- 分類
-- 版本
-
-譜面篩選要求至少一張譜面同時符合所有選定條件：
-
-- 分類
-- 版本
-- 譜面類型（`Standard` 或 `DX`）
-- 難度
-- 精確定數
-
-## 封面圖
-
-封面圖會依需從以下位置載入：
-
-```text
-https://dp4p6x0xfi5o9.cloudfront.net/maimai/img/cover/{imageName}
-```
-
-卡片使用：
-
-- 整卡背景圖
-- `object-fit: cover`
-- 深色漸層遮罩，確保文字可讀
-- `loading="lazy"`
-- `decoding="async"`
-
-本儲存庫不會打包任何封面檔案。
-
-## OCR 實作
-
-### 即時鏡頭模式
-
-即時 OCR 使用：
-
-```js
-navigator.mediaDevices.getUserMedia({
-  video: {
-    facingMode: "environment",
-    width: { ideal: 960 },
-    height: { ideal: 540 }
-  }
-});
-```
-
-掃描器會：
-
-1. 優先開啟後置／環境鏡頭
-2. 顯示虛線框，方便將完整歌名對準框內
-3. 只將框內的視訊畫面擷取到離屏 canvas
-4. 鏡頭開啟期間，每次擷取執行一次 OCR
-5. 將辨識文字與歌曲資料庫比對
-6. 在鏡頭下方顯示最佳符合結果
-7. 先顯示 Standard 譜面等級，再顯示 DX 譜面等級
-8. 辨識到其他歌曲時自動更新
-9. 在辨識到不同歌曲之前，保留上一個結果卡片
-10. 使用中央的 **關閉** 按鈕結束
-
-### 圖片上傳模式
-
-圖片上傳模式適合即時鏡頭 OCR 不穩定時使用。
-
-它會：
-
-1. 接受拍攝照片或螢幕截圖
-2. 建立 `ImageBitmap`
-3. 辨識最多兩個以歌名為主的裁切區域
-4. 顯示最多五個候選歌曲
-5. 讓使用者選擇正確結果
-
-### OCR 引擎與比較
-
-maimai 與 CHUNITHM 頁面都提供 OCR 引擎選單：
-
-- `ppocr-v6-small` — PP-OCRv6 Small，多語言預設引擎
-- `ppocr-v5-mobile` — PP-OCRv5 Mobile，多語言
-- `tesseract` — Tesseract.js `jpn+eng`，舊版／基準引擎
-
-PP-OCR 在 `ocr-worker.js` 中透過 `onnxruntime-web` 執行，並使用官方固定版本的 ONNX 權重。使用者選取 PP-OCR 引擎時才下載模型及相符的 `inference.yml` 設定。執行階段會從 YAML 讀取確切的多語言 `PostProcess.character_dict`、偵測前處理設定與辨識輸入尺寸。CTC 解碼遵循 Paddle 順序：索引 0 為 blank，之後是字典字元與結尾空格；解碼前會驗證類別數。PP-OCRv5/v6 字典含中、日、英文，不使用僅限英文的 recognizer 預設。
-
-儲存庫不會提交模型檔。模型與設定下載後會快取於瀏覽器 Cache API；首次下載模型時需要網路，之後可使用已快取權重。圖片比較視窗會保留已選圖片，可切換引擎並重新辨識，不必重新上傳。結果顯示模型載入時間、每張圖片推論時間、WASM 後端，以及可展開檢視的辨識文字行、信心度與邊界框。Tesseract.js 保留為基準引擎。
-
-GitHub Pages 不提供 COOP/COEP 標頭；因此 cross-origin isolation 不可用時，ONNX worker 會將 WASM 執行緒數設為 1，並使用 CDN 執行階段資源。應用程式 worker 和模組使用相對於目前頁面的 URL，可在 GitHub Pages 專案子路徑下運作。為保持部署與瀏覽器間行為一致，目前即使裝置支援 WebGPU 仍預設使用 WASM。
-
-Worker 使用的固定 ONNX 修訂：PP-OCRv5 Mobile det `e6f4fa85f00e168c862bc462aebca69eef9b3d3d`、rec `ed152b8b495f84de93cda5709d768548a9127622`；PP-OCRv6 Small det `28fe5895c24fd108c19eb3e8479f4ab385fbfc62`、rec `b8f84f0b80c529de40b4fbb3544b84fa7233a513`。
-
-即時掃描期間會重複使用所選 OCR provider，關閉掃描器或切換引擎時會釋放資源。掃描框位於預覽中央，佔預覽寬度的 72% 和高度的 20%。即使鏡頭與預覽的長寬比不同，裁切範圍仍與虛線框一致。
-
-### 文字正規化
-
-辨識文字會先經過正規化再比對：
-
-```js
-function normalizeText(value) {
-  return Array.from(String(value || "").toLowerCase())
-    .filter(character => /[\p{L}\p{N}]/u.test(character))
-    .join("");
-}
-```
-
-這會保留 Unicode 字母與數字，並移除空白、標點與符號。
-正規化也會將常見 OCR 混淆字元轉換，例如 `ø` 轉為 `o`、`æ` 轉為 `ae`、`œ` 轉為 `oe`、`ß` 轉為 `ss`。
-
-### 歌曲比對
-
-比對支援：
-
-- 正規化歌名完全相同
-- 歌名子字串符合
-- 歌名字首符合
-- 有上限的 Levenshtein 距離
-
-僅針對歌名的距離上限為：
-
-```js
-Math.max(1, Math.floor(title.length * 0.15))
-```
-
-只有正規化分數至少 `0.75` 的結果會被接受。
-
-圖片上傳模式會顯示前五個可接受候選。即時模式使用信心度最高的候選。
-
-## 瀏覽器需求
-
-Mai Score 需要支援以下功能的現代瀏覽器：
-
-- ES2017+
-- `dialog`
-- `fetch`
-- `ImageBitmap`
-- `MediaDevices.getUserMedia`
-- `AsyncFunction`
-- PP-OCR 需要 `Worker`、`OffscreenCanvas` 與 `createImageBitmap`
-- `Cache` API 可快取模型；若瀏覽器不支援，之後使用時會重新下載
-
-鏡頭 OCR 另外需要：
-
-- 安全的 HTTPS 環境或 localhost
-- 瀏覽器鏡頭權限
-- 可用鏡頭裝置
-
-## 本機開發
-
-網站仍是無需建置的靜態網站。OCR 模組與 Web Worker 需要 localhost 或 HTTPS；直接用 `file://` 開啟可能會被瀏覽器封鎖：
-
-```powershell
-python -m http.server 8000
-```
-
-然後開啟任一遊戲頁面：
-
-```text
-http://localhost:8000
-```
-
-## GitHub Pages 部署
-
-網站部署於：
-
-```text
-https://eric-is-here.github.io/Mai-Score/
-```
-
-目前 Pages 設定：
-
-- 儲存庫：`eric-is-here/Mai-Score`
-- 分支：`main`
-- 來源路徑：`/ (root)`
-- 發布檔案：`index.html`、`chunithm.html`、`ocr-provider.js`、`ocr-worker.js`（以及現有資料與文件檔案）
-
-任何推送到 `main` 的更新都會觸發新的 GitHub Pages 部署。
-
-## 自動資料更新
-
-`Refresh song data` GitHub Actions 工作流程會檢查兩款遊戲的資料更新：
-
-1. 每天香港時間 `10:00`（`02:00 UTC`）執行
-2. 下載 ArcadeSongs 的最新 maimai 與 CHUNITHM 資料
-3. 篩選國際版歌曲與譜面
-4. 重新產生每款遊戲的內嵌資料集與獨立 JavaScript 副本
-5. 驗證資料集 metadata、譜面類型、內嵌／獨立資料一致性與內嵌 JavaScript 語法
-6. 只有資料變更時，才提交並推送產生的檔案
-7. 若更新的分支是 Pages 來源，便要求 GitHub Pages 建置網站
-
-排程工作流程從 GitHub 預設分支執行。將同一個分支設為 Pages 來源，排程更新便可發布到網站。網站顯示 ArcadeSongs 的資料時間，只有來源發布新資料時才會改變。
-
-你也可以在儲存庫的 **Actions** 頁面，使用 `workflow_dispatch` 手動執行工作流程。
-
-若要在本機更新資料集，請執行：
+本機更新資料：
 
 ```powershell
 node .scripts/refresh-data.mjs
 node .scripts/verify-refresh.mjs
 ```
 
+## 本機開發與驗證
+
+這是靜態網站，不需要安裝 npm 套件。請使用 localhost 或 HTTPS 提供檔案；直接以 `file://` 開啟可能會阻擋 ES module、Web Worker 或相機 API。
+
+```powershell
+python -m http.server 8000
+```
+
+開啟 `http://localhost:8000/index.html` 或 `http://localhost:8000/chunithm.html`。
+
+推送前執行：
+
+```powershell
+node .scripts/verify-complete.mjs
+git diff --check
+```
+
+### 相機無法開啟
+
+相機 API 只在安全來源可用：GitHub Pages 的 HTTPS、localhost，或其他 HTTPS 網站。若頁面顯示 `mediaDevices` 未定義，通常代表使用了 `file://`、非 HTTPS 網址，或瀏覽器不支援相機 API；請改用 HTTPS/localhost、允許相機權限，或改用「上傳圖片辨識」。程式也會顯示較具體的權限、找不到裝置及不支援提示。
+
+## GitHub Pages 部署
+
+此儲存庫沒有 bundler 或部署輸出目錄。請在 GitHub repository 的 **Settings → Pages** 設定來源分支與 `/ (root)` 路徑，然後發布目前分支的靜態檔案。至少要包含：
+
+```text
+index.html
+chunithm.html
+maidata.js
+chunithmdata.js
+js/ocr-provider.js
+js/ocr-worker.js
+```
+
+請使用 Pages 設定頁顯示的網址，不要把 ONNX 權重加入提交；模型會由瀏覽器向上述 Hugging Face `resolve/<revision>/` URL 延遲下載。
+
 ## 已知限制
 
-- OCR 準確度受光線、對焦、字體與螢幕反光影響。
-- 封面圖需要網路連線，且依賴 ArcadeSongs CDN 的可用性。
-- 首次使用 PP-OCR 模型時會下載數 MB 的 ONNX 權重；瀏覽器快取可加快後續切換。
-- GitHub Pages 上的 PP-OCR 目前使用單執行緒 WASM；速度取決於裝置與圖片尺寸。
-- 資料集每天透過排程 GitHub Actions 工作流程自動更新。
-- 部分官方來源資料可能包含空的譜面版本或音符數。
+- OCR 準確度受字體、解析度、反光、對焦及裁切範圍影響
+- PP-OCR 首次使用需要下載模型，之後依瀏覽器 Cache API 狀態重用
+- GitHub Pages 預設使用單執行緒 WASM，速度取決於裝置與圖片大小
+- 封面圖與模型需要網路連線，且依賴第三方 CDN 可用性
+- 相機模式需要 HTTPS 或 localhost、相機權限及可用鏡頭
 
-## 資料與出處
+## 出處與授權
 
-- 歌曲、譜面、封面與定數資料：[ArcadeSongs maimai](https://arcade-songs.zetaraku.dev/maimai/)
-- OCR 執行階段：[ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/) 與選用的 [Tesseract.js](https://tesseract.projectnaptha.com/)
-- PP-OCRv5 Mobile 偵測／辨識模型：[偵測](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx) · [辨識](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx)
-- PP-OCRv6 Small 偵測／辨識模型：[偵測](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx) · [辨識](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx)
-- 資料集與封面圖屬於各自來源與權利人。
-- 本專案僅供個人參考與教育用途。
+- 歌曲、譜面、定數與封面資料：[ArcadeSongs](https://arcade-songs.zetaraku.dev/)
+- OCR 執行階段：[ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/)、[ppu-paddle-ocr](https://www.npmjs.com/package/ppu-paddle-ocr) 及 [Tesseract.js](https://tesseract.projectnaptha.com/)
+- PP-OCRv5 Mobile：[偵測模型](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx)、[辨識模型](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx)
+- PP-OCRv6 Small：[偵測模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx)、[辨識模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx)
+
+資料、封面與模型依各自來源的授權及權利人所有。本專案僅供個人參考與教育用途。
