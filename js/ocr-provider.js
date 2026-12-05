@@ -17,13 +17,14 @@ class PaddleProvider {
     this.pending = new Map();
     this.loadTimeMs = 0;
     this.backend = 'WASM';
-    this.onProgress = onProgress;
+    this.onProgress = () => {};
   }
 
   getName() { return ENGINE_LABELS[this.engine]; }
 
   init(onProgress) {
     const started = performance.now();
+    this.onProgress = onProgress;
     this.worker = new Worker(new URL('./ocr-worker.js', import.meta.url), { type: 'module' });
     this.worker.onmessage = ({ data }) => {
       if (data.cmd === 'progress') { this.onProgress(data); return; }
