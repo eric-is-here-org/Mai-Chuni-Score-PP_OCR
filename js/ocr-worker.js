@@ -104,8 +104,16 @@ function parseCharacterDictionary(yaml) {
 async function recognize({ image, id }) {
   if (!service) throw new Error('PP-OCR is not initialized');
   const started = performance.now();
+  let canvas = null;
   try {
-    const result = await service.recognize(image, { flatten: true });
+    if (typeof OffscreenCanvas === 'undefined') {
+      throw new Error('此瀏覽器不支援 OCR Worker 的 OffscreenCanvas，請改用最新版 Chrome、Edge 或 Firefox。');
+    }
+    canvas = new OffscreenCanvas(image.width, image.height);
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error('無法建立 OCR 畫布內容；請改用最新版瀏覽器。');
+    context.drawImage(image, 0, 0);
+    const result = await service.recognize(canvas, { flatten: true });
     const lines = (result.results || []).map((line) => ({
       text: String(line.text || '').trim(),
       confidence: Number(line.confidence ?? 0),
@@ -113,7 +121,7 @@ async function recognize({ image, id }) {
     })).filter((line) => line.text);
     self.postMessage({ cmd: 'recognize-complete', id, result: { lines, inferenceMs: performance.now() - started, backend: 'WASM' } });
   } finally {
-    image.close();
+    image.close?.();
   }
 }
 
