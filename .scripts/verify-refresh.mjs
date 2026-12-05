@@ -51,7 +51,7 @@ for (const dataset of datasets) {
   if (!html.includes('id="ocrEngine"') || !html.includes('value="ppocr-v6-small"') || !html.includes('value="ppocr-v5-mobile"')) {
     throw new Error(`${dataset.html}: multilingual OCR engine selector missing`);
   }
-  if (!html.includes('import("./ocr-provider.js")')) throw new Error(`${dataset.html}: shared OCR provider import missing`);
+  if (!html.includes('import("./js/ocr-provider.js")')) throw new Error(`${dataset.html}: shared OCR provider import path is incorrect`);
   console.log(`${dataset.file} and ${dataset.html}: ${data.songs.length} songs, ${charts.length} charts`);
 }
 
