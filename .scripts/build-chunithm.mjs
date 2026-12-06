@@ -102,6 +102,16 @@ logic = logic
 
 logic = logic
   .replaceAll("maidata", "chunithmdata")
+  .replace(
+    /^function populateVersionOptions\(\) \{[\s\S]*?^\}/m,
+    `function populateVersionOptions() {
+  const versions = [...new Set(chunithmdata.songs.map(song => song.version))];
+  const firstRelease = version => chunithmdata.songs.filter(song => song.version === version)
+    .map(song => song.releaseDate || "9999-12-31").sort()[0];
+  versions.sort((left, right) => firstRelease(left).localeCompare(firstRelease(right)) || left.localeCompare(right));
+  options("version", versions);
+}`
+  )
   .replaceAll("https://dp4p6x0xfi5o9.cloudfront.net/maimai/img/cover/", "https://dp4p6x0xfi5o9.cloudfront.net/chunithm/img/cover/")
   .replace(
     `const diffNames={basic:"BASIC",advanced:"ADVANCED",expert:"EXPERT",master:"MASTER",remaster:"Re:MASTER"},typeNames={std:"Standard",dx:"DX",utage:"Utage"};`,
@@ -118,6 +128,15 @@ logic = logic
   .replace(
     `(!els.difficulty.value||c.difficulty===els.difficulty.value)`,
     `(!els.difficulty.value||(els.difficulty.value==="we"?c.type==="we":c.difficulty===els.difficulty.value))`
+  )
+  .replace(
+    `s.sheets.map(c=>exactLevel(c))`,
+    `s.sheets.filter(c=>c.type!=="we").map(c=>exactLevel(c))`
+  )
+  .replace(
+    `function levelInRange(chart) {`,
+    `function levelInRange(chart) {
+  if (chart.type === "we") return els.levelMin.value === els.levelMin.min && els.levelMax.value === els.levelMax.max;`
   )
   .replace(
     `x.className="badge "+c.type+(c.difficulty==="master"?" master":c.difficulty==="remaster"?" remaster":"");x.textContent=diffNames[c.difficulty]+" "+exactLevel(c).toFixed(1)`,
