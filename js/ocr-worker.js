@@ -282,12 +282,6 @@ async function recognizeNdlCrop(imageData, session, inputShape, charList) {
   return text.trim().split(' 、').join('、').split('、 ').join(' ').split(' 。').join('。');
 }
 
-function parseNdlCharset(yaml) {
-  const match = yaml.match(/^\s+charset_train:\s*("(?:\\.|[^"\\])*")\s*$/m);
-  if (!match) throw new Error('charset_train not found in NDLOCR-Lite NDLmoji.yaml');
-  return Array.from(JSON.parse(match[1]));
-}
-
 function imageDataToCanvas(imageData) {
   const canvas = new OffscreenCanvas(imageData.width, imageData.height);
   const context = canvas.getContext('2d');

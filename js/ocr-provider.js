@@ -40,7 +40,8 @@ class PaddleProvider {
       }
     };
     this.worker.onerror = (error) => {
-      for (const pending of this.pending.values()) pending.reject(error);
+      const failure = new Error(error.message || 'OCR worker failed to load.');
+      for (const pending of this.pending.values()) pending.reject(failure);
       this.pending.clear();
     };
     return this.send('init', { engine: this.engine }).then((result) => {
@@ -79,12 +80,14 @@ class PaddleProvider {
 class TesseractProvider {
   async init(onProgress) {
     const started = performance.now();
+    onProgress({ stage: 'Loading Tesseract.js module…', progress: null });
     const module = await import('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/+esm');
     this.worker = await module.createWorker('jpn+chi_sim+chi_tra+eng', 1, {
       logger: (message) => onProgress({ stage: message.status, progress: message.progress ?? null }),
     });
     this.loadTimeMs = performance.now() - started;
     this.backend = 'WASM (Tesseract)';
+    onProgress({ stage: 'Tesseract.js ready', progress: 1 });
   }
 
   getName() { return 'Tesseract.js · legacy/baseline'; }
