@@ -13,6 +13,9 @@ const MODEL_CONFIG = {
 
 const CACHE_NAME = 'maichuni-ocr-models-v2';
 const ORT_VERSION = '1.26.0';
+const MEIKI_DET_URL = 'https://huggingface.co/rtr46/meiki.text.detect.v0/resolve/a9cffa4f60cbf72ddb87edf19c6f98a01cd042e6/meiki.text.detect.v0.1.960x544.onnx';
+const MEIKI_REC_URL = 'https://huggingface.co/rtr46/meiki.txt.recognition.v0/resolve/a28cf5874dc2438ebb1c86336be26bcec51e3375/meiki.text.rec.v0.960x32.onnx';
+const MEIKI_SWAPPED_PAIRS = { 儡傀: '傀儡', 談冗: '冗談', 汰淘: '淘汰', 沱滂: '滂沱', 攣痙: '痙攣', 酊酩: '酩酊', 麭麺: '麺麭', 哭慟: '慟哭' };
 let service = null;
 let ortModule = null;
 
@@ -66,7 +69,7 @@ async function initialize({ engine, id }) {
   await dispose();
   const started = performance.now();
   if (engine === 'tesseract') throw new Error('Tesseract does not use the ONNX worker');
-  if (engine === 'ndlocr-lite') await initializeNdl();
+  if (engine === 'meikiocr') await initializeMeiki();
   else if (MODEL_CONFIG[engine]) await initializePaddle(engine);
   else throw new Error(`Unsupported OCR engine: ${engine}`);
   self.postMessage({ cmd: 'init-complete', id, loadTimeMs: performance.now() - started, backend: service.backend });
@@ -97,19 +100,13 @@ async function initializePaddle(engine) {
   }
 }
 
-async function initializeNdl() {
+async function initializeMeiki() {
   const ort = await getOrt();
-  const detUrl = 'https://huggingface.co/nakamura196/ndlocr-lite-onnx/resolve/b17a1f47e8059fc307f7b30c331324dd8399d98d/2026-04/deim-s-1024x1024.onnx';
-  const recUrl = 'https://huggingface.co/nakamura196/ndlocr-lite-onnx/resolve/b17a1f47e8059fc307f7b30c331324dd8399d98d/2026-04/parseq-ndl-24x768-100-tiny-153epoch-tegaki3-r8data-202604.onnx';
-  const charsetUrl = 'https://huggingface.co/u-haru/NDLOCR-Lite-HF/resolve/eed6e0c2fa73f3131f9e152915658672a0c9c57c/config/NDLmoji.yaml';
-  const [detBytes, recBytes, yaml] = await Promise.all([
-    download(detUrl, 'NDLOCR-Lite layout detector'),
-    download(recUrl, 'NDLOCR-Lite recognizer'),
-    download(charsetUrl, 'NDLOCR-Lite Japanese character set'),
+  const [detBytes, recBytes] = await Promise.all([
+    download(MEIKI_DET_URL, 'MeikiOCR text detector'),
+    download(MEIKI_REC_URL, 'MeikiOCR recognizer'),
   ]);
-  const charList = parseNdlCharset(new TextDecoder().decode(yaml));
-  if (!charList.length) throw new Error('NDLOCR-Lite character set could not be parsed');
-  self.postMessage({ cmd: 'progress', stage: 'Preparing NDLOCR-Lite sessions', progress: null });
+  self.postMessage({ cmd: 'progress', stage: 'Preparing MeikiOCR sessions', progress: null });
 
   let detector = null;
   let recognizer = null;
@@ -131,12 +128,7 @@ async function initializeNdl() {
       detector = await ort.InferenceSession.create(detBytes, { executionProviders: ['wasm'] });
       recognizer = await ort.InferenceSession.create(recBytes, { executionProviders: ['wasm'] });
     }
-    const inputShape = [1, 3, 24, 768];
-    const modelShape = recognizer.inputMetadata?.[0]?.shape;
-    if (modelShape && (modelShape[2] !== inputShape[2] || modelShape[3] !== inputShape[3])) {
-      throw new Error(`NDLOCR-Lite recognizer shape mismatch: expected 24x768, received ${modelShape[2]}x${modelShape[3]}`);
-    }
-    service = { type: 'ndl', detector, recognizer, charList, backend, inputShape };
+    service = { type: 'meiki', detector, recognizer, backend };
   } catch (error) {
     await detector?.release();
     await recognizer?.release();
@@ -160,18 +152,12 @@ function parseCharacterDictionary(yaml) {
   return characters;
 }
 
-function parseNdlCharset(yaml) {
-  const match = yaml.match(/^\s+charset_train:\s*("(?:\\.|[^"\\])*")\s*$/m);
-  if (!match) throw new Error('charset_train not found in NDLOCR-Lite NDLmoji.yaml');
-  return Array.from(JSON.parse(match[1]));
-}
-
 async function recognize({ image, id }) {
   if (!service) throw new Error('OCR engine is not initialized');
   const started = performance.now();
   try {
-    const lines = service.type === 'ndl'
-      ? await recognizeNdl(await bitmapToImageData(image))
+    const lines = service.type === 'meiki'
+      ? await recognizeMeiki(image)
       : await recognizePaddle(image);
     self.postMessage({ cmd: 'recognize-complete', id, result: { lines, inferenceMs: performance.now() - started, backend: service.backend } });
   } finally {
@@ -193,118 +179,102 @@ async function recognizePaddle(image) {
   })).filter((line) => line.text);
 }
 
-async function bitmapToImageData(image) {
+function meikiCanvas(width, height) {
   if (typeof OffscreenCanvas === 'undefined') throw new Error('This browser does not support OffscreenCanvas in OCR workers.');
-  const canvas = new OffscreenCanvas(image.width, image.height);
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) throw new Error('Could not create OCR image canvas.');
-  context.drawImage(image, 0, 0);
-  return context.getImageData(0, 0, image.width, image.height);
-}
-
-async function recognizeNdl(image) {
-  const { detector, recognizer, charList, inputShape } = service;
-  const width = image.width;
-  const height = image.height;
-  const size = 800;
-  const maxSide = Math.max(width, height);
-  const square = new OffscreenCanvas(size, size);
-  const squareContext = square.getContext('2d', { willReadFrequently: true });
-  if (!squareContext) throw new Error('Could not prepare NDLOCR-Lite layout input.');
-  squareContext.fillStyle = '#000';
-  squareContext.fillRect(0, 0, size, size);
-  squareContext.drawImage(imageDataToCanvas(image), 0, 0, width * size / maxSide, height * size / maxSide);
-  const rgba = squareContext.getImageData(0, 0, size, size).data;
-  const plane = size * size;
-  const data = new Float32Array(3 * plane);
-  const means = [0.485, 0.456, 0.406];
-  const stds = [0.229, 0.224, 0.225];
-  for (let i = 0; i < plane; i++) for (let channel = 0; channel < 3; channel++) data[channel * plane + i] = (rgba[i * 4 + channel] / 255 - means[channel]) / stds[channel];
-  const ort = await getOrt();
-  const inputs = { [detector.inputNames[0]]: new ort.Tensor('float32', data, [1, 3, size, size]) };
-  if (detector.inputNames.length > 1) inputs[detector.inputNames[1]] = new ort.Tensor('int64', BigInt64Array.from([BigInt(size), BigInt(size)]), [1, 2]);
-  const output = await detector.run(inputs);
-  const names = detector.outputNames;
-  const ids = output[names[0]].data;
-  const boxes = output[names[1]].data;
-  const scores = output[names[2]].data;
-  const lines = [];
-  const scale = maxSide / size;
-  const sourceCanvas = imageDataToCanvas(image);
-  const sourceContext = sourceCanvas.getContext('2d', { willReadFrequently: true });
-  if (!sourceContext) throw new Error('Could not read NDLOCR-Lite image regions.');
-  for (let i = 0; i < scores.length; i++) {
-    const confidence = Number(scores[i]);
-    if (confidence < 0.25 || ![1, 2, 3, 4, 5, 16].includes(Number(ids[i]) - 1)) continue;
-    const x = clamp(Math.trunc(boxes[i * 4] * scale), 0, width);
-    const y = clamp(Math.trunc(boxes[i * 4 + 1] * scale), 0, height);
-    const right = clamp(Math.trunc(boxes[i * 4 + 2] * scale), 0, width);
-    const bottom = clamp(Math.trunc(boxes[i * 4 + 3] * scale), 0, height);
-    if (right - x < 10 || bottom - y < 10) continue;
-    const crop = sourceContext.getImageData(x, y, right - x, bottom - y);
-    const text = await recognizeNdlCrop(crop, recognizer, inputShape, charList);
-    if (text) lines.push({ text, confidence, bbox: { x, y, width: right - x, height: bottom - y } });
-  }
-  return lines.sort((a, b) => Math.abs(a.bbox.y - b.bbox.y) > 10 ? a.bbox.y - b.bbox.y : a.bbox.x - b.bbox.x);
-}
-
-async function recognizeNdlCrop(imageData, session, inputShape, charList) {
-  const [, , height, width] = inputShape;
-  const source = imageData.height > imageData.width * 0.8 ? rotateImageDataCCW(imageData) : imageData;
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) throw new Error('Could not resize NDLOCR-Lite text region.');
-  context.imageSmoothingEnabled = true;
-  context.drawImage(imageDataToCanvas(source), 0, 0, width, height);
+  if (!context) throw new Error('Could not create MeikiOCR input canvas.');
+  return context;
+}
+
+function meikiTensor(ort, context) {
+  const { width, height } = context.canvas;
   const rgba = context.getImageData(0, 0, width, height).data;
   const plane = width * height;
   const data = new Float32Array(3 * plane);
+  // MeikiOCR feeds OpenCV BGR frames straight into both models.
   for (let i = 0; i < plane; i++) {
-    data[i] = rgba[i * 4 + 2] / 127.5 - 1;
-    data[plane + i] = rgba[i * 4 + 1] / 127.5 - 1;
-    data[2 * plane + i] = rgba[i * 4] / 127.5 - 1;
+    data[i] = rgba[i * 4 + 2] / 255;
+    data[plane + i] = rgba[i * 4 + 1] / 255;
+    data[2 * plane + i] = rgba[i * 4] / 255;
   }
+  return new ort.Tensor('float32', data, [1, 3, height, width]);
+}
+
+function sizeTensor(ort, width, height) {
+  return new ort.Tensor('int64', BigInt64Array.from([BigInt(width), BigInt(height)]), [1, 2]);
+}
+
+async function recognizeMeiki(image) {
   const ort = await getOrt();
-  const output = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', data, [1, 3, height, width]) });
-  const logits = output[session.outputNames[0]];
-  const [, sequenceLength, vocabSize] = logits.dims;
-  let text = '';
-  for (let step = 0; step < sequenceLength; step++) {
-    let best = 0;
-    let bestValue = -Infinity;
-    for (let token = 0; token < vocabSize; token++) {
-      const value = logits.data[step * vocabSize + token];
-      if (value > bestValue) { best = token; bestValue = value; }
-    }
-    if (best === 0) break;
-    text += charList[best - 1] || '';
+  const { detector } = service;
+  const { width, height } = image;
+  const scale = Math.min(960 / width, 544 / height);
+  const detContext = meikiCanvas(960, 544);
+  detContext.drawImage(image, 0, 0, Math.trunc(width * scale), Math.trunc(height * scale));
+  const output = await detector.run({
+    [detector.inputNames[0]]: meikiTensor(ort, detContext),
+    [detector.inputNames[1]]: sizeTensor(ort, Math.trunc(960 / scale), Math.trunc(544 / scale)),
+  });
+  const boxes = output[detector.outputNames[1]].data;
+  const scores = output[detector.outputNames[2]].data;
+  const lines = [];
+  for (let i = 0; i < scores.length; i++) {
+    if (scores[i] <= 0.5) continue;
+    const x = Math.trunc(clamp(boxes[i * 4], 0, width));
+    const y = Math.trunc(clamp(boxes[i * 4 + 1], 0, height));
+    const boxWidth = Math.trunc(clamp(boxes[i * 4 + 2], 0, width)) - x;
+    const boxHeight = Math.trunc(clamp(boxes[i * 4 + 3], 0, height)) - y;
+    // shortcut: vertical boxes are skipped because song titles are horizontal; add meiki.text.rec.v0.vertical.32x480.onnx if vertical text matters.
+    if (boxWidth <= 0 || boxHeight <= 0 || boxHeight > boxWidth) continue;
+    const line = await recognizeMeikiLine(ort, image, x, y, boxWidth, boxHeight);
+    if (line.text) lines.push({ text: line.text, confidence: line.confidence ?? Number(scores[i]), bbox: { x, y, width: boxWidth, height: boxHeight } });
   }
-  return text.trim().split(' 、').join('、').split('、 ').join(' ').split(' 。').join('。');
+  return lines.sort((a, b) => a.bbox.y - b.bbox.y);
 }
 
-function imageDataToCanvas(imageData) {
-  const canvas = new OffscreenCanvas(imageData.width, imageData.height);
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('Could not prepare image crop.');
-  context.putImageData(imageData, 0, 0);
-  return canvas;
+async function recognizeMeikiLine(ort, image, x, y, width, height) {
+  const { recognizer } = service;
+  let lineHeight = 32;
+  let lineWidth = Math.round(width * 32 / height);
+  if (lineWidth > 960) { lineHeight = Math.max(1, Math.round(32 * 960 / lineWidth)); lineWidth = 960; }
+  const context = meikiCanvas(960, 32);
+  context.drawImage(image, x, y, width, height, 0, 0, lineWidth, lineHeight);
+  const output = await recognizer.run({ images: meikiTensor(ort, context), orig_target_sizes: sizeTensor(ort, 960, 32) });
+  const [labels, boxes, scores] = recognizer.outputNames.map((name) => output[name].data);
+  const candidates = [];
+  for (let i = 0; i < scores.length; i++) {
+    const confidence = Number(scores[i]);
+    if (confidence < 0.1 || boxes[i * 4] >= lineWidth) continue;
+    const start = x + Math.trunc(Math.min(boxes[i * 4], lineWidth) / lineWidth * width);
+    const end = x + Math.trunc(Math.min(boxes[i * 4 + 2], lineWidth) / lineWidth * width);
+    candidates.push({ char: String.fromCodePoint(Number(labels[i])), confidence, start, end });
+  }
+  const accepted = meikiSuppressOverlaps(candidates);
+  let text = accepted.map((candidate) => candidate.char).join('');
+  for (const [wrong, correct] of Object.entries(MEIKI_SWAPPED_PAIRS)) text = text.replace(wrong, correct);
+  const confidence = accepted.length ? accepted.reduce((sum, candidate) => sum + candidate.confidence, 0) / accepted.length : null;
+  return { text, confidence };
 }
 
-function rotateImageDataCCW(imageData) {
-  const canvas = new OffscreenCanvas(imageData.height, imageData.width);
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('Could not rotate NDLOCR-Lite text.');
-  context.translate(0, canvas.height);
-  context.rotate(-Math.PI / 2);
-  context.drawImage(imageDataToCanvas(imageData), 0, 0);
-  return context.getImageData(0, 0, canvas.width, canvas.height);
+export function meikiSuppressOverlaps(candidates) {
+  const accepted = [];
+  for (const candidate of [...candidates].sort((a, b) => b.confidence - a.confidence)) {
+    const overlaps = accepted.some((kept) => {
+      if (candidate.start >= kept.end || kept.start >= candidate.end) return false;
+      const intersection = Math.min(candidate.end, kept.end) - Math.max(candidate.start, kept.start);
+      return intersection / Math.min(candidate.end - candidate.start + 1e-6, kept.end - kept.start + 1e-6) > 0.3;
+    });
+    if (!overlaps) accepted.push(candidate);
+  }
+  return accepted.sort((a, b) => a.start - b.start);
 }
 
 function clamp(value, min, max) { return Math.min(max, Math.max(min, value)); }
 
 async function dispose(id) {
   if (service?.type === 'paddle') await service.instance.destroy();
-  if (service?.type === 'ndl') {
+  if (service?.type === 'meiki') {
     await service.detector?.release();
     await service.recognizer?.release();
   }

@@ -48,7 +48,7 @@ for (const dataset of datasets) {
   const inline = html.slice(html.lastIndexOf("<script>", start) + "<script>".length, html.indexOf("</script>", end + 1));
   new Function(inline);
   if (!/function render\(|render\(\)/.test(inline)) throw new Error(`${dataset.html}: application logic missing`);
-  if (!html.includes('id="ocrEngine"') || !html.includes('value="ppocr-v6-small"') || !html.includes('value="ndlocr-lite"') || !html.includes('value="rapidocr"')) {
+  if (!html.includes('id="ocrEngine"') || !html.includes('value="ppocr-v6-small"') || !html.includes('value="meikiocr"') || !html.includes('value="rapidocr"')) {
     throw new Error(`${dataset.html}: OCR engine selector missing`);
   }
   if (!html.includes('import("./js/ocr-provider.js")')) throw new Error(`${dataset.html}: shared OCR provider import path is incorrect`);
@@ -59,7 +59,7 @@ for (const file of ["ocr-provider.js", "ocr-worker.js"]) {
   fs.accessSync(`js/${file}`);
 }
 const worker = fs.readFileSync("js/ocr-worker.js", "utf8");
-for (const engine of ["ndlocr-lite", "rapidocr", "ppocr-v6-small"]) {
+for (const engine of ["meikiocr", "rapidocr", "ppocr-v6-small"]) {
   if (!worker.includes(engine)) throw new Error(`ocr-worker.js: ${engine} config missing`);
 }
 if (!worker.includes("parseCharacterDictionary") || !worker.includes("character_dict")) {
@@ -68,7 +68,15 @@ if (!worker.includes("parseCharacterDictionary") || !worker.includes("character_
 if (!worker.includes("crossOriginIsolated") || !worker.includes("numThreads")) {
   throw new Error("ocr-worker.js: GitHub Pages WASM thread fallback missing");
 }
-for (const host of ["huggingface.co/PaddlePaddle", "huggingface.co/opticsWolf", "huggingface.co/nakamura196"]) {
+for (const host of ["huggingface.co/PaddlePaddle", "huggingface.co/opticsWolf", "huggingface.co/rtr46"]) {
   if (!worker.includes(host)) throw new Error(`ocr-worker.js: model URL missing for ${host}`);
 }
+globalThis.self ??= {};
+const { meikiSuppressOverlaps } = await import("../js/ocr-worker.js");
+const kept = meikiSuppressOverlaps([
+  { char: "B", confidence: 0.9, start: 10, end: 20 },
+  { char: "x", confidence: 0.5, start: 12, end: 19 },
+  { char: "A", confidence: 0.8, start: 0, end: 9 },
+]).map((candidate) => candidate.char).join("");
+if (kept !== "AB") throw new Error(`MeikiOCR overlap suppression returned ${kept}`);
 console.log("Shared OCR provider and worker assets ok");

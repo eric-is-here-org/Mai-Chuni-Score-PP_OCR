@@ -1,6 +1,6 @@
 const ENGINE_LABELS = {
   'ppocr-v6-small': 'PP-OCRv6 Small',
-  'ndlocr-lite': 'NDLOCR-Lite',
+  meikiocr: 'MeikiOCR',
   rapidocr: 'RapidOCR · Japanese PP-OCR',
 };
 

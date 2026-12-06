@@ -228,13 +228,13 @@ It:
 The OCR engine selector is available on both maimai and CHUNITHM pages. For A/B testing, upload a screenshot, then switch engines in the open preview dialog; each selection automatically re-runs on the retained image. The **Re-run OCR** button below the search field repeats the current image with the selected engine. Live camera scanning also supports engine switching while it is open.
 
 - `ppocr-v6-small` — PP-OCRv6 Small, multilingual default (Japanese, Chinese, and English)
-- `ndlocr-lite` — NDLOCR-Lite DEIM layout detection with its Japanese PARSeq recognizer
+- `meikiocr` — MeikiOCR text detection and per-character recognition trained on Japanese game screens (horizontal text only)
 - `rapidocr` — RapidOCR inference flow using a PP-OCRv5 detector and PP-OCRv3 Japanese recognizer
 - `tesseract` — Tesseract.js `jpn+eng`, legacy/baseline
 
-ONNX inference runs in `ocr-worker.js`. PP-OCR and RapidOCR use `ppu-paddle-ocr/web`; NDLOCR-Lite uses `onnxruntime-web` with its DEIM + PARSeq pipeline. Model weights are downloaded lazily and cached in the browser Cache API; they are not committed to Git. Dictionary metadata is loaded from the selected model's matching `inference.yml` or `NDLmoji.yaml` so output token IDs map to their model's exact character set. Switching engines disposes the active worker and sessions.
+ONNX inference runs in `ocr-worker.js`. PP-OCR and RapidOCR use `ppu-paddle-ocr/web`; MeikiOCR uses `onnxruntime-web` directly, ported from the reference Python pipeline. Model weights are downloaded lazily and cached in the browser Cache API; they are not committed to Git. PP-OCR dictionaries are loaded from each model's matching `inference.yml`; MeikiOCR outputs Unicode code points and needs no dictionary. Switching engines disposes the active worker and sessions.
 
-NDLOCR-Lite and RapidOCR use Japanese recognizers in this setup and are not general Japanese/Chinese/English models. PP-OCRv6 Small and Tesseract remain multilingual choices. RapidOCR uses a PP-OCRv5 ONNX-converted detector and PP-OCRv3 Japanese recognition model.
+MeikiOCR and RapidOCR use Japanese recognizers in this setup and are not general Japanese/Chinese/English models. PP-OCRv6 Small and Tesseract remain multilingual choices. RapidOCR uses a PP-OCRv5 ONNX-converted detector and PP-OCRv3 Japanese recognition model.
 
 Model artifacts are not committed to the repository. Downloaded model/config files are cached with the browser Cache API. PP-OCR needs an internet connection when a model is first downloaded; subsequent inference can use the cached weights. The screenshot comparison view retains the selected image and lets you switch engines and re-run OCR without uploading it again. Results show model-load time, per-image inference time, the active WASM backend, and an expandable list of recognized lines with confidence and bounding boxes. Tesseract.js remains available as the existing legacy/baseline option.
 
@@ -243,7 +243,7 @@ GitHub Pages does not provide COOP/COEP headers, so the ONNX worker sets WASM to
 Pinned model revisions used by the worker:
 
 - PP-OCRv6 Small det `28fe5895c24fd108c19eb3e8479f4ab385fbfc62`, rec `b8f84f0b80c529de40b4fbb3544b84fa7233a513`
-- NDLOCR-Lite ONNX models `b17a1f47e8059fc307f7b30c331324dd8399d98d`
+- MeikiOCR detector `a9cffa4f60cbf72ddb87edf19c6f98a01cd042e6`, recognizer `a28cf5874dc2438ebb1c86336be26bcec51e3375`
 - RapidOCR PP-OCRv5 detector `d19f569c677b3b883276a901a2cefe1aaf0e36a6`, Japanese recognizer `1c772b3dd782e6ac4e61aba8bfe9683bee3334fc`
 
 The live scanner keeps the selected OCR provider while scanning and disposes it when the scanner closes or the engine changes. The scan box covers the center 72% of the preview width and 20% of its height. The crop follows the box even when the camera and preview have different aspect ratios.
@@ -371,7 +371,7 @@ node .scripts/verify-refresh.mjs
 - Song, chart, cover, and constant data: [ArcadeSongs maimai](https://arcade-songs.zetaraku.dev/maimai/)
 - OCR runtime: [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/) and optional [Tesseract.js](https://tesseract.projectnaptha.com/)
 - PP-OCRv6 Small detector and recognizer: [detector](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx) · [recognizer](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx)
-- NDLOCR-Lite models: [ONNX models](https://huggingface.co/nakamura196/ndlocr-lite-onnx) · [NDLmoji character set](https://huggingface.co/u-haru/NDLOCR-Lite-HF)
+- MeikiOCR (Apache-2.0): [source](https://github.com/rtr46/meikiocr) · [detector](https://huggingface.co/rtr46/meiki.text.detect.v0) · [recognizer](https://huggingface.co/rtr46/meiki.txt.recognition.v0)
 - RapidOCR browser model sources: [PP-OCRv5 detector and dictionary](https://huggingface.co/opticsWolf/rapidocr-ppocrv5-onnx) · [Japanese recognizer](https://huggingface.co/tobiichioriguchi/japan_PP-OCRv3_mobile_rec_onnx)
 - The dataset and cover images belong to their respective sources and rights holders.
 - This project is intended for personal reference and educational use.

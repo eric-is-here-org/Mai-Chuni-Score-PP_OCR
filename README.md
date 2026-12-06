@@ -48,7 +48,7 @@
 搜尋面板中的「OCR 引擎」選單，以及圖片預覽視窗中的比較選單，提供四個選項：
 
 - `ppocr-v6-small`：PP-OCRv6 Small，多語言（日文、中文、英文），預設引擎
-- `ndlocr-lite`：NDLOCR-Lite，以 DEIM 版面偵測及 PARSeq 日文辨識模型處理文字
+- `meikiocr`：MeikiOCR，針對日文遊戲畫面訓練的文字偵測與逐字辨識模型（只處理橫向文字）
 - `rapidocr`：RapidOCR 推論流程，使用 PP-OCRv5 偵測器與 PP-OCRv3 日文辨識模型
 - `tesseract`：Tesseract.js，多語言 `jpn+chi_sim+chi_tra+eng`，舊版／基準引擎
 
@@ -66,9 +66,9 @@
 
 ### 模型執行方式
 
-- PP-OCRv6、NDLOCR-Lite、RapidOCR 都在瀏覽器 Web Worker 使用 `onnxruntime-web` 推論；PP-OCR 與 RapidOCR 模型由 `ppu-paddle-ocr/web` 執行
+- PP-OCRv6、MeikiOCR、RapidOCR 都在瀏覽器 Web Worker 使用 `onnxruntime-web` 推論；PP-OCR 與 RapidOCR 模型由 `ppu-paddle-ocr/web` 執行
 - 權重只在首次選擇相應引擎時下載，不提交至 Git 或 Git LFS
-- PP-OCRv6 與 RapidOCR 會從各自 `inference.yml` 讀取字符字典；NDLOCR-Lite 使用 `NDLmoji.yaml` 的 `charset_train` 與 PARSeq 解碼
+- PP-OCRv6 與 RapidOCR 會從各自 `inference.yml` 讀取字符字典；MeikiOCR 直接輸出 Unicode 字碼，不需要字典
 - 模型與 YAML 透過瀏覽器 Cache API 快取；切換回已下載的引擎時可重用
 - 切換引擎前會銷毀舊 provider、Worker 與 ONNX session
 
@@ -77,12 +77,12 @@
 | 引擎 | Detector | Recognizer | 字典設定 |
 |---|---|---|---|
 | PP-OCRv6 Small | [ONNX](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.onnx) | [ONNX](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx) | [inference.yml](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml) |
-| NDLOCR-Lite | [ONNX detector](https://huggingface.co/nakamura196/ndlocr-lite-onnx/resolve/b17a1f47e8059fc307f7b30c331324dd8399d98d/2026-04/deim-s-1024x1024.onnx) | [24×768 PARSeq ONNX](https://huggingface.co/nakamura196/ndlocr-lite-onnx/resolve/b17a1f47e8059fc307f7b30c331324dd8399d98d/2026-04/parseq-ndl-24x768-100-tiny-153epoch-tegaki3-r8data-202604.onnx) | [NDLmoji.yaml](https://huggingface.co/u-haru/NDLOCR-Lite-HF/resolve/eed6e0c2fa73f3131f9e152915658672a0c9c57c/config/NDLmoji.yaml) |
+| MeikiOCR | [960×544 ONNX](https://huggingface.co/rtr46/meiki.text.detect.v0/resolve/a9cffa4f60cbf72ddb87edf19c6f98a01cd042e6/meiki.text.detect.v0.1.960x544.onnx) | [960×32 ONNX](https://huggingface.co/rtr46/meiki.txt.recognition.v0/resolve/a28cf5874dc2438ebb1c86336be26bcec51e3375/meiki.text.rec.v0.960x32.onnx) | 不需要（Unicode 字碼） |
 | RapidOCR (Japanese) | [PP-OCRv5 ONNX](https://huggingface.co/opticsWolf/rapidocr-ppocrv5-onnx/resolve/d19f569c677b3b883276a901a2cefe1aaf0e36a6/ppocrv5_det_infer.onnx) | [Japanese PP-OCRv3 ONNX](https://huggingface.co/tobiichioriguchi/japan_PP-OCRv3_mobile_rec_onnx/resolve/1c772b3dd782e6ac4e61aba8bfe9683bee3334fc/inference.onnx) | [inference.yml](https://huggingface.co/tobiichioriguchi/japan_PP-OCRv3_mobile_rec_onnx/resolve/1c772b3dd782e6ac4e61aba8bfe9683bee3334fc/inference.yml) |
 
 圖片辨識完成後可展開「原始辨識行與信心度／座標」檢視結果；「重新辨識目前圖片」可在不重新上傳的情況下比較同一張截圖。
 
-NDLOCR-Lite 與 RapidOCR 在此設定使用日文辨識模型，不是日中英通用模型；PP-OCRv6 Small 與 Tesseract.js 保留作多語言選項。RapidOCR 的日文 recognizer 是 PP-OCRv3 Japanese，detector 使用 RapidOCR 的 PP-OCRv5 ONNX 轉換模型。
+MeikiOCR 與 RapidOCR 在此設定使用日文辨識模型，不是日中英通用模型；PP-OCRv6 Small 與 Tesseract.js 保留作多語言選項。RapidOCR 的日文 recognizer 是 PP-OCRv3 Japanese，detector 使用 RapidOCR 的 PP-OCRv5 ONNX 轉換模型。
 
 ### GitHub Pages 相容性
 
@@ -150,7 +150,7 @@ js/ocr-worker.js
 - 歌曲、譜面、定數與封面資料：[ArcadeSongs](https://arcade-songs.zetaraku.dev/)
 - OCR 執行階段：[ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/)、[ppu-paddle-ocr](https://www.npmjs.com/package/ppu-paddle-ocr) 及 [Tesseract.js](https://tesseract.projectnaptha.com/)
 - PP-OCRv6 Small：[偵測模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx)、[辨識模型](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx)
-- NDLOCR-Lite：[ONNX 模型](https://huggingface.co/nakamura196/ndlocr-lite-onnx)、[NDLmoji 字典](https://huggingface.co/u-haru/NDLOCR-Lite-HF)
+- MeikiOCR（Apache-2.0）：[原始專案](https://github.com/rtr46/meikiocr)、[偵測模型](https://huggingface.co/rtr46/meiki.text.detect.v0)、[辨識模型](https://huggingface.co/rtr46/meiki.txt.recognition.v0)
 - RapidOCR：[PP-OCRv5 偵測模型及字典](https://huggingface.co/opticsWolf/rapidocr-ppocrv5-onnx)、[日文辨識模型](https://huggingface.co/tobiichioriguchi/japan_PP-OCRv3_mobile_rec_onnx)
 
 資料、封面與模型依各自來源的授權及權利人所有。本專案僅供個人參考與教育用途。
